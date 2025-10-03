@@ -1,98 +1,125 @@
-import React, { useState, useEffect } from "react";
-import { View, TouchableOpacity, Text, StyleSheet } from "react-native";
-import { CameraView, useCameraPermissions, Camera } from "expo-camera";
-import { Audio } from "expo-av";
+import React, { useState, useEffect, use } from "react";
+import { View, TouchableOpacity, Text, StyleSheet, Dimensiors } from "react-native";
+import { CameraView, useCameraPermissions } from "expo-camera";
+
+const { width, height } = Dimensions.get("window");
 
 export default function App() {
-  const [hasPermission, setHasPermission] = useState(null);
-  const [scanned, setScanned] = useState(false);
-  const [sound, setSound] = useState(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const [score, setScore] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [gameOver, setGameOver] = useState(false);
+  const [targets, setTargets] = useState(generateTargets(3));
 
+
+  // Cronometro de 30s
   useEffect(() => {
-    (async () => {
-      const { status } = await Camera.requestCameraPermissionsAsync();
-      setHasPermission(status === "granted");
-      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-    })();
-  }, []);
-
-  useEffect(() => {
-    return sound ? () => sound.unloadAsync() : undefined;
-  }, [sound]);
-  
-  const playAudio = async () => {
-    if (sound) {
-      await sound.unloadAsync();
-      setSound(null);
+    if (gameover) return;
+    if (timeLeft <= 0) {
+      setGameOver(true);
+      return;
     }
-    const { sound: newSound } = await Audio.Sound.createAsync(
-      require("./assets/audio.mp3") // coloque um arquivo de áudio em assets
-    );
-    setSound(newSound);
-    await newSound.playAsync();
-  };
+    const t = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
+    return () => clearTimeout(t);
+  }, [timeLeft, gameOver]);
 
-  const handleBarcodeScanned = async (result) => {
-    if (!scanned && result.data === "MEU_QR_CODE"){
-      setScanned(true);
-      await playAudio();
-    }
-  };
+  if (!permission) return <View />;
 
-  if (hasPermission === null) { return <View />; }
-  if (hasPermission === false) {
+  if (!permission.granted) {
     return (
       <View style={styles.center}>
-        <Text>Precisamos da permissão da câmera</Text>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={async () => {
-            const { status } = await Camera.requestCameraPermissionsAsync();
-            setHasPermission(status === "granted");
-          }}
-        >
-          <Text style={styles.text}>Conceder permissão</Text>
+        <Text style={{ marginBottom: 10, textAlign: "center" }}>
+          Precisamos da permissão para acessar a câmera.
+        </Text>
+        <TouchableOpacity onPress={requestPermission} style={styles.button}>
+          <Text style={{color: "#FFFFFF"}}>Conceder permissão</Text>
         </TouchableOpacity>
       </View>
     );
   }
+
+  function generateTargets(num: number) {
+    return Array.from({ length: num }).map((_, i) => ({
+      id: i,
+      x: Math.random() * (width - 80),
+      y: Math.random() * (height - 200) + 100,
+    }));
+  }
+
+  function handleHit(id: number) {
+    if (gameOver) return;
+    setScore((s) => s + 1);
+    setTargets((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? { ...t, x: Math.random() * (width - 80), y: Math.random() * (height - 200) + 100 }
+          : t
+      )
+    );
+  }
+
+  function restartGame() {
+    setScore(0);
+    setTimeLeft(30);
+    setGameOver(false);
+    setTargets(generateTargets(3));
+  }
+
   return (
-    <View style={styles.container}>
-      <CameraView
-        style={styles.camera}
-        barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-        onBarCodeScanned={handleBarcodeScanned}
-      >
-        {scanned && (
-          <View style={styles.overlay}>
-            <Text style={styles.label}>
-              🎵 QrCode Reconhecido! Tocando música...
-            </Text>
+    <View style={{ flex: 1}}>
+      <CameraView style={{ flex: 1 }} facing="back">
+      <View style={StyleSheet.absoluteFill}>
+        <View style={styles.topbar}>
+          <Text style={styles.text}>Pontuação: {score}</Text>
+          <Text style={styles.text}>Tempo: {timeLeft}s</Text>
+        </View>
+
+        {!gameOver && 
+          targets.map((target) => (
+            <TouchableOpacity
+              key={target.id}
+              style={[styles.target, { top: target.y, left: target.x }]}
+              onPress={() => handleHit(target.id)}
+            />
+          ))
+        }
+
+        {gameOver && (
+          <View style={styles.center}>
+            <Text style={styles.gameOver}>Fim de Jogo!</Text>
+            <Text style={styles.text}>Pontuação Final: {score}</Text>
+            <TouchableOpacity onPress={restartGame} style={styles.button}>
+              <Text style={{color: "#FFFFFF"}}>Jogar novamente</Text>
+            </TouchableOpacity>
           </View>
-          )}
+        )}
+      </View>
       </CameraView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  camera: { flex: 1 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  center : { flex: 1, alignItems: "center", justifyContent: "center" },
   button: {
+    backgroundColor: "#e74c3c",
+    padding: 12,
+    borderRadius: 8,
     marginTop: 20,
-    padding: 10,
-    backgroundColor: "blue",
-    borderRadius: 5,
   },
-  text: { color: "#FFFFFF" },
-  overlay: {
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 20,
+    marginTop: 40,
+  },
+  text: { fontSize: 20, fontWeight: "bold", color: "yellow" },
+  target: {
     position: "absolute",
-    bottom: 100,
-    alignSelf: "center",
-    backgroundColor: "rgba(0,0,0,0.6)",
-    padding: 15,
-    borderRadius: 10,
+    width: 80,
+    height: 80,
+    backgroundColor: "red",
+    borderRadius: 8,
   },
-  label: { color: "#FFFFFF", fontSize: 16 },
+  gameOver: { fontSize: 28, fontWeight: "bold", color: "red", marginBottom: 15 },
 });
